@@ -93,8 +93,17 @@ st.write(
 )
 cols = st.columns(len(core.EXAMPLES))
 for i, example in enumerate(core.EXAMPLES):
-    if cols[i].button(example["title"], key=f"ex_{i}"):
-        ss["example_idx"] = i
+    selected = ss["example_idx"] == i
+    if cols[i].button(
+        example["title"],
+        key=f"ex_{i}",
+        type="primary" if selected else "secondary",
+    ):
+        # Toggle: clicking the open example closes it; clicking
+        # another one switches to it. Rerun so the buttons
+        # immediately show which one is open.
+        ss["example_idx"] = None if selected else i
+        st.rerun()
 
 if ss["example_idx"] is not None:
     example = core.EXAMPLES[ss["example_idx"]]

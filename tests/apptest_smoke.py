@@ -53,7 +53,14 @@ def main():
     joined = "\n".join(seen)
     assert "AI fits." in joined
     assert "AI partly fits." in joined
-    assert "AI is not the lever here." in joined
+    assert "AI is not the best application here." in joined
+
+    # Example buttons toggle: open, then close with a second click
+    at = fresh()
+    at.button(key="ex_1").click().run()
+    assert "training matrix is always out of date" in all_text(at)
+    at.button(key="ex_1").click().run()
+    assert "training matrix is always out of date" not in all_text(at)
 
     # Live attempt with no Secrets: honest notice, no exception
     at = fresh()

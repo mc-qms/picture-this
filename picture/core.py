@@ -464,7 +464,7 @@ def run_assessment(pain, api_key, prompts, model=DEFAULT_MODEL, post=None):
 
 EXAMPLES = [
     {
-        "title": "The same check, written four times",
+        "title": "Written Four Times",
         "pain": (
             "I'm a QA manager. Every check my team runs gets written "
             "down, copied into a register, retyped into a weekly "
@@ -490,7 +490,7 @@ The proper road is retiring the duplicates: one record, the rest as views of it.
 That is the assessment. Turning the pragmatic road into a working system — one that holds up when the handwriting is bad and the auditor asks how a number got there — is design work, and design is the job. This app deliberately stops where that job starts.""",
     },
     {
-        "title": "The training matrix is always stale",
+        "title": "Stale Training Matrix",
         "pain": (
             "Our training matrix is always out of date. People get "
             "trained, nobody updates the matrix, and then an audit "
@@ -515,7 +515,7 @@ The proper road is redesigning the capture so the training event generates its o
 That is the assessment — including the part where the answer is that AI is a minor character in this problem. Knowing which problems those are is most of the design work, and design is the job. This app deliberately stops where that job starts.""",
     },
     {
-        "title": "Friday afternoons, five spreadsheets",
+        "title": "Friday's Five Spreadsheets",
         "pain": (
             "Every Friday I pull numbers from five spreadsheets into "
             "the weekly quality summary. It takes half a day and it's "
