@@ -47,7 +47,14 @@ SECTIONS = [
     "The line",
 ]
 
-VERDICTS = ("AI fits.", "AI partly fits.", "AI is not the lever here.")
+VERDICTS = ("AI fits.", "AI partly fits.", "AI is not the best application here.")
+
+# Under the third verdict, "How it would help" changes form instead
+# of disappearing: the assessment still shows the minor slice AI
+# could take, under this heading, and the app renders it as a
+# collapsed option the visitor chooses to open. A negative verdict
+# never swallows the helpfulness picture — it demotes it.
+ALT_HELP = "How AI could still help"
 
 MAX_PAIN_CHARS = 1500
 
@@ -76,17 +83,19 @@ def parse_assessment(text):
             body = text.split(marker, 1)[1].strip()
             return [(alternate, body)], True
 
+    # ALT_HELP occupies the help slot (index 2) under its own name.
+    heading_map = {s.lower(): (SECTIONS.index(s), s) for s in SECTIONS}
+    heading_map[ALT_HELP.lower()] = (2, ALT_HELP)
+
     found = []  # (contract index, heading, body)
     current = None
     for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("## "):
             name = stripped[3:].strip()
-            match = next(
-                (s for s in SECTIONS if s.lower() == name.lower()), None
-            )
+            match = heading_map.get(name.lower())
             if match is not None:
-                current = [SECTIONS.index(match), match, []]
+                current = [match[0], match[1], []]
                 found.append(current)
                 continue
         if current is not None:
@@ -98,17 +107,25 @@ def parse_assessment(text):
     sections = [(h, "\n".join(b).strip()) for _i, h, b in found]
     indices = [i for i, _h, _b in found]
     bodies = {h: b for h, b in sections}
+    heading_at = {i: h for i, h, _b in found}
 
-    # The contract, with its one designed exception: sections in
-    # order, all present — except "How it would help," which is
-    # omitted when, and only when, the verdict is that AI is not
-    # the lever.
+    # The contract: all six slots, in order. The help slot's form
+    # follows the verdict — the canonical "How it would help" under
+    # the first two verdicts; "How AI could still help" under the
+    # third, where the slice is minor and offered as an option.
     in_order = indices == sorted(indices) and len(set(indices)) == len(indices)
-    required = {0, 1, 3, 4, 5}
-    complete = in_order and required.issubset(set(indices))
-    if complete and 2 not in indices:
+    complete = in_order and set(indices) == {0, 1, 2, 3, 4, 5}
+    if complete:
         verdict_body = bodies.get("The verdict", "")
-        complete = verdict_body.startswith(VERDICTS[2])
+        verdict = next(
+            (v for v in VERDICTS if verdict_body.startswith(v)), None
+        )
+        if verdict == VERDICTS[2]:
+            complete = heading_at.get(2) == ALT_HELP
+        elif verdict in (VERDICTS[0], VERDICTS[1]):
+            complete = heading_at.get(2) == "How it would help"
+        else:
+            complete = False
     return sections, complete
 
 
@@ -128,11 +145,20 @@ def display_mode(text):
     if complete:
         return "full"
     indices = [
-        SECTIONS.index(h) for h, _b in sections if h in SECTIONS
+        _section_index(h) for h, _b in sections
+        if _section_index(h) is not None
     ]
     if len(indices) >= 4 and indices == sorted(indices):
         return "disclosed"
     return "suppressed"
+
+
+def _section_index(heading):
+    if heading in SECTIONS:
+        return SECTIONS.index(heading)
+    if heading == ALT_HELP:
+        return 2
+    return None
 
 
 # --- The transport --------------------------------------------------------------
@@ -238,11 +264,11 @@ def rubric(q1, q2, q3):
     """Map diagnostic answers to (classification, verdict).
 
     Q1 NO  — the pain is not information work; there is nothing
-             for AI to grip. Institution-shaped, not the lever.
+             for AI to grip. Institution-shaped, not the best application.
     Q1 YES, Q2 YES — a tool-shaped core inside an institution-
              shaped problem. Mixed, partly fits.
     Q1 YES, Q2 NO, Q3 YES — pure information work, but a plainer
-             tool already does it. Tool-shaped, not the lever:
+             tool already does it. Tool-shaped, not the best application:
              the honest answer names the simpler tool.
     Q1 YES, Q2 NO, Q3 NO — pure information work, no plainer
              tool. Tool-shaped, AI fits.
@@ -290,7 +316,7 @@ def is_assessment(text):
     """True when the text carries contract sections (as opposed to
     a bounded alternate shape like the one-question halt)."""
     sections, _complete = parse_assessment(text)
-    return any(h in SECTIONS for h, _b in sections)
+    return any(h in SECTIONS or h == ALT_HELP for h, _b in sections)
 
 
 # --- The cold read -----------------------------------------------------------------
@@ -472,13 +498,16 @@ That is the assessment. Turning the pragmatic road into a working system — one
 Training happens, but the record of it lags behind reality. The matrix — the thing audits are checked against — describes who was trained as of whenever someone last got around to updating it, which is not the same as who is trained now.
 
 ## The verdict
-AI is not the lever here. This is institution-shaped: the failure is an update step that nobody owns and nothing forces, and a tool reading the matrix inherits the staleness. An agent reporting confidently from an out-of-date matrix is worse than the matrix, because it sounds sure.
+AI is not the best application here. This is institution-shaped: the failure is an update step that nobody owns and nothing forces, and a tool reading the matrix inherits the staleness. An agent reporting confidently from an out-of-date matrix is worse than the matrix, because it sounds sure.
+
+## How AI could still help
+An agent could watch whatever sources do exist — course completions, document revision notices — and produce a short list of where the matrix and the sources disagree, so a person corrects real gaps instead of re-checking everything. That buys visibility. It does not buy currency, and it should never be described as keeping the matrix current.
 
 ## What it won't fix
 Almost everything about this one, at the root. The gap is not a reading problem — the matrix can be read fine. It is a capture problem: the act of being trained and the act of recording it are two separate steps, owned by different people, and the second step is the one that quietly doesn't happen. No agent fixes an ownership gap; it can only report from whatever record the gap left behind.
 
 ## Two roads
-The proper road is redesigning the capture so the training event generates its own record — the attendance, the completion, the assessment producing the entry as a byproduct, not as a second chore someone owes the matrix afterward. That is a process change, and it is the only road that reaches the cause. The pragmatic road is smaller and honest about it: an agent could watch whatever sources do exist — course completions, document revision notices — and produce a short list of where the matrix and the sources disagree, so a person corrects real gaps instead of re-checking everything. That buys visibility. It does not buy currency, and it should never be described as keeping the matrix current.
+The proper road is redesigning the capture so the training event generates its own record — the attendance, the completion, the assessment producing the entry as a byproduct, not as a second chore someone owes the matrix afterward. That is a process change, and it is the only road that reaches the cause. The pragmatic road is the watching, inside the process as it stands: the disagreements surface, a person corrects them. It is a workaround — it makes the staleness visible and cheaper to fix, without touching why the record goes stale in the first place.
 
 ## The line
 That is the assessment — including the part where the answer is that AI is a minor character in this problem. Knowing which problems those are is most of the design work, and design is the job. This app deliberately stops where that job starts.""",

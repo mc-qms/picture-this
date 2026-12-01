@@ -28,19 +28,21 @@ def test_examples_present_in_contract_order():
     for ex in core.EXAMPLES:
         sections, _complete = core.parse_assessment(ex["assessment"])
         names = [h for h, _b in sections]
-        order = [core.SECTIONS.index(n) for n in names]
+        order = [core._section_index(n) for n in names]
         assert order == sorted(order), ex["title"]
 
 
-def test_how_it_would_help_omitted_only_for_the_not_lever_verdict():
+def test_help_section_form_follows_the_verdict():
     for ex in core.EXAMPLES:
         sections, _complete = core.parse_assessment(ex["assessment"])
         names = {h for h, _b in sections}
         verdict = dict(sections)["The verdict"]
         if verdict.startswith(core.VERDICTS[2]):
+            assert core.ALT_HELP in names, ex["title"]
             assert "How it would help" not in names, ex["title"]
         else:
             assert "How it would help" in names, ex["title"]
+            assert core.ALT_HELP not in names, ex["title"]
 
 
 def test_every_example_shows_both_roads():
@@ -95,6 +97,42 @@ def test_parser_rejects_missing_how_without_the_not_lever_verdict():
         "## The line\nDesign is the job.\n"
     )
     _sections, complete = core.parse_assessment(text)
+    assert not complete
+
+
+def _assessment(verdict_line, help_heading):
+    return (
+        "## What I hear\nA pain.\n"
+        f"## The verdict\n{verdict_line} For reasons.\n"
+        f"## {help_heading}\nThe slice.\n"
+        "## What it won't fix\nThe root.\n"
+        "## Two roads\nThe proper road. The pragmatic road.\n"
+        "## The line\nDesign is the job.\n"
+    )
+
+
+def test_parser_help_form_must_match_the_verdict():
+    # Third verdict + the still-help form: complete.
+    _s, complete = core.parse_assessment(
+        _assessment(core.VERDICTS[2], core.ALT_HELP)
+    )
+    assert complete
+    # Third verdict + the canonical form: the demotion is missing.
+    _s, complete = core.parse_assessment(
+        _assessment(core.VERDICTS[2], "How it would help")
+    )
+    assert not complete
+    # Third verdict + no help section at all: also incomplete —
+    # a negative verdict demotes the picture, it never deletes it.
+    text = _assessment(core.VERDICTS[2], core.ALT_HELP).replace(
+        f"## {core.ALT_HELP}\nThe slice.\n", ""
+    )
+    _s, complete = core.parse_assessment(text)
+    assert not complete
+    # First verdict + the still-help form: wrong form, incomplete.
+    _s, complete = core.parse_assessment(
+        _assessment(core.VERDICTS[0], core.ALT_HELP)
+    )
     assert not complete
 
 
@@ -173,14 +211,14 @@ def test_gate_passes_the_examples_and_bounded_shapes():
 
 def test_rubric_rows():
     # Not information work: nothing for AI to grip.
-    assert core.rubric(False, False, False) == ("institution-shaped", "AI is not the lever here.")
-    assert core.rubric(False, True, True) == ("institution-shaped", "AI is not the lever here.")
+    assert core.rubric(False, False, False) == ("institution-shaped", "AI is not the best application here.")
+    assert core.rubric(False, True, True) == ("institution-shaped", "AI is not the best application here.")
     # Information work wrapped in an institution problem.
     assert core.rubric(True, True, False) == ("mixed", "AI partly fits.")
     assert core.rubric(True, True, True) == ("mixed", "AI partly fits.")
     # Pure information work, but a plainer tool already does it —
     # the live spreadsheets case, decided by rule instead of vibe.
-    assert core.rubric(True, False, True) == ("tool-shaped", "AI is not the lever here.")
+    assert core.rubric(True, False, True) == ("tool-shaped", "AI is not the best application here.")
     # Pure information work, no plainer tool.
     assert core.rubric(True, False, False) == ("tool-shaped", "AI fits.")
 

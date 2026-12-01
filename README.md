@@ -12,10 +12,14 @@ visitor describes a pain point in their own words. The app returns
 an **assessment**, under a governed instruction set:
 
 - **What I hear** — the pain, restated precisely.
-- **The verdict** — AI fits / AI partly fits / AI is not the lever
-  here, and why: tool-shaped, institution-shaped, or mixed.
+- **The verdict** — AI fits / AI partly fits / AI is not the best
+  application here, and why: tool-shaped, institution-shaped, or
+  mixed.
 - **How it would help** — the jobs AI would do, and the jobs the
-  human keeps. (Omitted when the verdict is "not the lever.")
+  human keeps. Under the third verdict this becomes **How AI could
+  still help**: the minor slice, rendered as a collapsed option
+  the visitor can open or skip — a negative verdict demotes the
+  helpfulness picture, it never deletes it.
 - **What it won't fix** — the part of the pain no AI touches.
 - **Two roads** — the proper road (the real process change, priced
   honestly) and the pragmatic road (the AI-assisted workaround,

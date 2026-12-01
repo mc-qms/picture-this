@@ -28,6 +28,13 @@ def render_assessment(text):
         return mode
     sections, _complete = core.parse_assessment(text)
     for heading, body in sections:
+        if heading == core.ALT_HELP:
+            # The minor slice under a negative verdict is the
+            # visitor's option to open, not part of the headline
+            # answer.
+            with st.expander("Optional: how AI could still help"):
+                st.write(body)
+            continue
         with st.container(border=True):
             st.write(f"**{heading}**")
             st.write(body)
