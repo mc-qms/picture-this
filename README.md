@@ -34,7 +34,33 @@ demo exists to make picturable. The assessment is the demo; the
 design is the job.
 
 It is also not a chatbot. One pain point in, one assessment out —
-a single pass, not a conversation.
+a pipeline, not a conversation.
+
+## How the live pipeline accommodates a small model
+
+The assessment is a judgment task, and judgment is what a small
+model does worst in one big pass. So the live mode splits it:
+
+1. **Classify** — a narrow call answers three diagnostic questions
+   about the visitor's text (is the pain repeated information work?
+   would it survive that work being free? does a plainer non-AI
+   tool already do the job?) and a mode: pain, vague, or off-task.
+   Off-task input ends here, with a fixed refusal rendered by code.
+2. **Rubric** — code maps the answers to the classification and
+   the verdict. The mapping is the designer's judgment, encoded
+   once in `picture/core.py`; the drafting model never re-decides
+   it.
+3. **Draft** — a call writes the assessment around the locked
+   verdict. Writing is the model's job; deciding is not.
+4. **Cold read** — an audit call checks the draft against an
+   enumerated list (claims trace to the visitor's words, no design
+   detail, both roads priced, a real "won't fix"). One bounded
+   repair pass may follow; there is no loop beyond it.
+
+Smaller tasks, and every decision that can be a rule living in
+code: that is what lets a cheap model do this work. If a deployment
+carries only the drafting instruction, the pipeline falls back to
+a single drafting call rather than breaking.
 
 ## Running it
 
@@ -67,8 +93,10 @@ python tests/apptest_smoke.py
 
 The tests cover the examples' integrity against the contract
 (verdicts, section order, both roads, the designed exception), the
-parser's honesty about non-contract responses, and the app's
-behavior with live mode off.
+parser's honesty about non-contract responses, the rubric's four
+rows, and the whole pipeline run against a scripted transport —
+including the off-task short-circuit, the verdict lock, the single
+repair, and the fallbacks.
 
 ## License
 

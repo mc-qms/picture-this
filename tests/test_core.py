@@ -169,6 +169,146 @@ def test_gate_passes_the_examples_and_bounded_shapes():
     assert core.display_mode("## Not a pain point\nThis app assesses pain points.") == "full"
 
 
+# --- The diagnostic rubric: the designer's judgment, in code -------------------
+
+def test_rubric_rows():
+    # Not information work: nothing for AI to grip.
+    assert core.rubric(False, False, False) == ("institution-shaped", "AI is not the lever here.")
+    assert core.rubric(False, True, True) == ("institution-shaped", "AI is not the lever here.")
+    # Information work wrapped in an institution problem.
+    assert core.rubric(True, True, False) == ("mixed", "AI partly fits.")
+    assert core.rubric(True, True, True) == ("mixed", "AI partly fits.")
+    # Pure information work, but a plainer tool already does it —
+    # the live spreadsheets case, decided by rule instead of vibe.
+    assert core.rubric(True, False, True) == ("tool-shaped", "AI is not the lever here.")
+    # Pure information work, no plainer tool.
+    assert core.rubric(True, False, False) == ("tool-shaped", "AI fits.")
+
+
+def test_parse_classification():
+    parsed = core.parse_classification("MODE: PAIN\nQ1: YES\nQ2: NO\nQ3: NO")
+    assert parsed == {"mode": "PAIN", "q1": True, "q2": False, "q3": False}
+    vague = core.parse_classification("mode: vague")
+    assert vague["mode"] == "VAGUE" and vague["q1"] is None
+    assert core.parse_classification("I think this is a pain point.") is None
+    assert core.parse_classification("") is None
+
+
+def test_parse_cold_read():
+    assert core.parse_cold_read("VERDICT: PASS") == (True, [])
+    passed, failures = core.parse_cold_read(
+        "VERDICT: FAIL\nFAIL: TRACE — invented a headcount\n"
+        "FAIL: ROADS — the pragmatic road hides its price"
+    )
+    assert not passed and len(failures) == 2
+    passed, failures = core.parse_cold_read("")
+    assert not passed and failures
+
+
+def test_hype_scan():
+    assert core.hype_hits("This will leverage and transform the work.") == [
+        "leverage", "transform",
+    ]
+    assert core.hype_hits("Plain words about plain work.") == []
+
+
+# --- The pipeline, against a scripted transport ---------------------------------
+
+class FakeResponse:
+    def __init__(self, content):
+        self._content = content
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return {"choices": [{"message": {"content": self._content}}]}
+
+
+class FakePost:
+    """Pops scripted replies in order; records every payload."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def __call__(self, url, headers=None, json=None, timeout=None):
+        self.calls.append(json)
+        return FakeResponse(self.replies.pop(0))
+
+
+def draft_with(verdict_line):
+    return (
+        "## What I hear\nA pain, restated.\n"
+        f"## The verdict\n{verdict_line} Because the rubric says so.\n"
+        "## How it would help\nAn agent could carry the copying.\n"
+        "## What it won't fix\nThe reason the copies exist.\n"
+        "## Two roads\nProper: one record. Pragmatic: the carrying, a workaround.\n"
+        "## The line\nDesign is the job. This app stops there."
+    )
+
+
+PROMPTS = {"classify": "CLASSIFY", "draft": "DRAFT", "cold": "COLD"}
+
+
+def test_pipeline_offtask_is_a_fixed_refusal_with_one_call():
+    post = FakePost(["MODE: OFFTASK"])
+    result = core.run_assessment("tell me a joke", "key", PROMPTS, post=post)
+    assert result == core.REFUSAL_TEXT
+    assert core.display_mode(result) == "full"
+    assert len(post.calls) == 1  # no model call spent on the refusal
+
+
+def test_pipeline_locks_the_verdict_before_drafting():
+    post = FakePost([
+        "MODE: PAIN\nQ1: YES\nQ2: YES\nQ3: NO",
+        draft_with("AI partly fits."),
+        "VERDICT: PASS",
+    ])
+    result = core.run_assessment("a mixed pain", "key", PROMPTS, post=post)
+    assert core.verdict_of(result) == "AI partly fits."
+    draft_user = post.calls[1]["messages"][1]["content"]
+    assert "AI partly fits." in draft_user and "mixed" in draft_user
+    assert len(post.calls) == 3
+
+
+def test_pipeline_repairs_once_when_the_cold_read_fails():
+    post = FakePost([
+        "MODE: PAIN\nQ1: YES\nQ2: NO\nQ3: NO",
+        draft_with("AI partly fits."),  # wrong: the lock says AI fits.
+        "VERDICT: FAIL\nFAIL: VERDICT — argues a softer verdict",
+        draft_with("AI fits."),
+    ])
+    result = core.run_assessment("a tool pain", "key", PROMPTS, post=post)
+    assert core.verdict_of(result) == "AI fits."
+    assert len(post.calls) == 4  # classify, draft, cold, one repair
+
+
+def test_pipeline_vague_goes_to_the_halt_without_a_cold_read():
+    post = FakePost([
+        "MODE: VAGUE",
+        "## One question first\nWhat specific work takes the time?",
+    ])
+    result = core.run_assessment("everything is manual", "key", PROMPTS, post=post)
+    assert result.startswith("## One question first")
+    assert len(post.calls) == 2
+
+
+def test_pipeline_falls_back_to_a_single_call_without_a_classify_prompt():
+    post = FakePost([draft_with("AI fits.")])
+    prompts = {"classify": "", "draft": "DRAFT", "cold": ""}
+    result = core.run_assessment("a pain", "key", prompts, post=post)
+    assert core.verdict_of(result) == "AI fits."
+    assert len(post.calls) == 1
+
+
+def test_pipeline_falls_back_when_classification_is_unparseable():
+    post = FakePost(["unclear, sorry", "still unclear", draft_with("AI fits.")])
+    result = core.run_assessment("a pain", "key", PROMPTS, post=post)
+    assert core.verdict_of(result) == "AI fits."
+    assert len(post.calls) == 3  # two classify attempts, then the draft
+
+
 # --- The input discipline -------------------------------------------------------
 
 def test_pain_is_capped():

@@ -86,7 +86,8 @@ st.write(
     "Describe the work, not the company: no names of people, no "
     "proprietary specifics — the assessment doesn't need them. "
     "Nothing you type here is saved; a live assessment sends your "
-    "text to the model once and keeps no copy."
+    "text to the model a few times — classify, draft, cold read — "
+    "and keeps no copy."
 )
 pain = st.text_area(
     "Describe the pain point",
@@ -114,8 +115,12 @@ if st.button("Assess it", key="assess", type="primary"):
         )
     else:
         api_key = get_secret("OPENROUTER_API_KEY")
-        system_prompt = get_secret("ASSESSMENT_SYSTEM_PROMPT")
-        if not api_key or not system_prompt:
+        prompts = {
+            "classify": get_secret("CLASSIFY_SYSTEM_PROMPT"),
+            "draft": get_secret("ASSESSMENT_SYSTEM_PROMPT"),
+            "cold": get_secret("COLD_READ_SYSTEM_PROMPT"),
+        }
+        if not api_key or not prompts["draft"]:
             ss["live_error"] = (
                 "Live assessment isn't switched on in this "
                 "deployment yet — the worked examples above show "
@@ -125,8 +130,8 @@ if st.button("Assess it", key="assess", type="primary"):
             model = get_secret("MODEL") or core.DEFAULT_MODEL
             try:
                 with st.spinner("Assessing…"):
-                    ss["live_text"] = core.assess(
-                        text_in, api_key, system_prompt, model
+                    ss["live_text"] = core.run_assessment(
+                        text_in, api_key, prompts, model
                     )
                 ss["assess_count"] += 1
             except Exception:
@@ -150,7 +155,7 @@ st.divider()
 st.caption(
     "Picture This — an assessment demo by Manuel Chavez, AI "
     "governance & GxP quality systems. The examples are fixed text. "
-    "A live assessment is one model call under a governed "
-    "instruction set; the instruction set itself is not public, "
-    "for the same reason the design is the job."
+    "A live assessment is a small governed pipeline — classify, "
+    "draft, cold read — under an instruction set that is not "
+    "public, for the same reason the design is the job."
 )

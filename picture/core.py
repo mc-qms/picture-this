@@ -1,5 +1,5 @@
 """Core for Picture This: the example exhibits, the assessment
-contract, and the one live call.
+contract, and the live assessment pipeline.
 
 The contract — six sections, in a fixed order — is enforced here, in
 code: both the fixed examples and any live model response are parsed
@@ -8,10 +8,30 @@ contract is shown as returned, with the miss disclosed, rather than
 silently repaired.
 
 The examples are fixed text so the demonstration works with no model
-call and no API key. The live assessment, when the deployment has a
-key and the instruction text in its Secrets, is a single model call:
-one pain point in, one assessment out. There is no chat loop — an
-assessment is a single pass, not a conversation.
+call and no API key.
+
+The live assessment is a small governed pipeline, built for a cheap
+model: smaller tasks, and every decision that can be a rule living
+in code instead of in the model's judgment.
+
+  1. CLASSIFY — a narrow call that only answers three diagnostic
+     questions about the visitor's text (plus a mode: pain / vague /
+     off-task). Off-task input ends here, with a fixed refusal that
+     code renders — no model call is spent generating it.
+  2. RUBRIC — code maps the diagnostic answers to a classification
+     and a verdict. The mapping is the designer's judgment, encoded
+     once; the drafting model does not get to re-decide it.
+  3. DRAFT — a call that writes the assessment around the locked
+     verdict. Writing is the model's job; deciding is not.
+  4. COLD READ — a narrow audit call checks the draft against an
+     enumerated list (traceability, no design detail, both roads,
+     a real "won't fix"). One bounded repair pass may follow.
+
+If the deployment's Secrets carry only the drafting prompt (the
+original configuration), the pipeline falls back to a single
+unlocked drafting call — the app never breaks across the upgrade.
+There is no chat loop at any point: an assessment is a pipeline,
+not a conversation.
 """
 
 import requests
@@ -115,11 +135,14 @@ def display_mode(text):
     return "suppressed"
 
 
-# --- The live call --------------------------------------------------------------
+# --- The transport --------------------------------------------------------------
 
-def assess(pain, api_key, system_prompt, model=DEFAULT_MODEL):
-    """One call: the visitor's pain point in, one assessment out."""
-    response = requests.post(
+def _chat(api_key, system_prompt, user_text, model=DEFAULT_MODEL,
+          temperature=0.4, post=None):
+    """One model call. `post` is injectable so tests can run the
+    whole pipeline against a scripted transport with no network."""
+    post = post or requests.post
+    response = post(
         OPENROUTER_URL,
         headers={
             "Authorization": f"Bearer {api_key}",
@@ -127,16 +150,284 @@ def assess(pain, api_key, system_prompt, model=DEFAULT_MODEL):
         },
         json={
             "model": model,
-            "temperature": 0.4,
+            "temperature": temperature,
             "messages": [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": pain},
+                {"role": "user", "content": user_text},
             ],
         },
         timeout=90,
     )
     response.raise_for_status()
     return response.json()["choices"][0]["message"]["content"]
+
+
+def assess(pain, api_key, system_prompt, model=DEFAULT_MODEL, post=None):
+    """The legacy single call: pain in, assessment out. Kept as the
+    pipeline's fallback when a deployment has no classify prompt."""
+    return _chat(api_key, system_prompt, pain, model, post=post)
+
+
+# --- Classification: the diagnostic rubric --------------------------------------
+#
+# Three questions, answered by the classify call from the visitor's
+# text alone:
+#   Q1 — is the pain mostly repeated information work (copying,
+#        transcribing, reformatting, searching, comparing, drafting,
+#        collecting)?
+#   Q2 — would the pain survive if that information work were
+#        instant and free? (ownership, permissions, trust, people)
+#   Q3 — does an ordinary non-AI tool the visitor plausibly already
+#        has (a spreadsheet formula or query, a macro, a database
+#        report, a reminder) already do this exact job?
+#
+# The mapping from answers to (classification, verdict) is the
+# designer's judgment, encoded here once. The model answers
+# questions; code decides what the answers mean.
+
+REFUSAL_TEXT = (
+    "## Not a pain point\n"
+    "This app assesses workplace pain points. Describe a work "
+    "problem, and it will assess whether AI could help with it."
+)
+
+
+def parse_classification(text):
+    """Parse the classify call's rigid output:
+
+        MODE: PAIN | VAGUE | OFFTASK
+        Q1: YES | NO
+        Q2: YES | NO
+        Q3: YES | NO
+
+    Returns {"mode": ..., "q1": bool|None, ...} or None when no
+    MODE line can be found. Tolerant of case and extra prose; a
+    weak model's formatting drift should not crash the pipeline.
+    """
+    if not text:
+        return None
+    found = {}
+    for line in text.splitlines():
+        stripped = line.strip().strip("*").strip()
+        if ":" not in stripped:
+            continue
+        key, _sep, value = stripped.partition(":")
+        key = key.strip().upper()
+        value = value.strip().upper()
+        if key == "MODE":
+            for mode in ("OFFTASK", "VAGUE", "PAIN"):
+                if value.startswith(mode):
+                    found["mode"] = mode
+                    break
+        elif key in ("Q1", "Q2", "Q3"):
+            if value.startswith("YES"):
+                found[key.lower()] = True
+            elif value.startswith("NO"):
+                found[key.lower()] = False
+    if "mode" not in found:
+        return None
+    return {
+        "mode": found["mode"],
+        "q1": found.get("q1"),
+        "q2": found.get("q2"),
+        "q3": found.get("q3"),
+    }
+
+
+def rubric(q1, q2, q3):
+    """Map diagnostic answers to (classification, verdict).
+
+    Q1 NO  — the pain is not information work; there is nothing
+             for AI to grip. Institution-shaped, not the lever.
+    Q1 YES, Q2 YES — a tool-shaped core inside an institution-
+             shaped problem. Mixed, partly fits.
+    Q1 YES, Q2 NO, Q3 YES — pure information work, but a plainer
+             tool already does it. Tool-shaped, not the lever:
+             the honest answer names the simpler tool.
+    Q1 YES, Q2 NO, Q3 NO — pure information work, no plainer
+             tool. Tool-shaped, AI fits.
+    """
+    if not q1:
+        return ("institution-shaped", VERDICTS[2])
+    if q2:
+        return ("mixed", VERDICTS[1])
+    if q3:
+        return ("tool-shaped", VERDICTS[2])
+    return ("tool-shaped", VERDICTS[0])
+
+
+# --- Deterministic checks on a draft ---------------------------------------------
+
+HYPE_WORDS = (
+    "revolutionize", "supercharge", "unlock", "leverage",
+    "game-changer", "game changer", "cutting-edge", "cutting edge",
+    "transform",
+)
+
+
+def hype_hits(text):
+    """Hype words are banned by the instruction; the ban is cheap
+    to check in code, so code checks it."""
+    low = (text or "").lower()
+    return [w for w in HYPE_WORDS if w in low]
+
+
+def verdict_of(text):
+    """The canonical verdict a draft carries: the VERDICTS entry
+    its verdict section starts with (the contract puts the verdict
+    string first, reasoning after it on the same line), or None."""
+    sections, _complete = parse_assessment(text)
+    for heading, body in sections:
+        if heading == "The verdict":
+            for verdict in VERDICTS:
+                if body.startswith(verdict):
+                    return verdict
+            return None
+    return None
+
+
+def is_assessment(text):
+    """True when the text carries contract sections (as opposed to
+    a bounded alternate shape like the one-question halt)."""
+    sections, _complete = parse_assessment(text)
+    return any(h in SECTIONS for h, _b in sections)
+
+
+# --- The cold read -----------------------------------------------------------------
+
+def parse_cold_read(text):
+    """Parse the cold read's output. Returns (passed, failures):
+    passed is True only on an explicit "VERDICT: PASS"; failures
+    are the "FAIL: ..." lines, in order."""
+    if not text:
+        return False, ["the cold read returned nothing"]
+    failures = []
+    passed = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.upper().startswith("VERDICT:"):
+            passed = "PASS" in stripped.upper()
+        elif stripped.upper().startswith("FAIL:"):
+            failures.append(stripped[5:].strip())
+    if passed:
+        return True, []
+    if not failures:
+        failures = ["the cold read did not pass the draft"]
+    return False, failures
+
+
+# --- The pipeline --------------------------------------------------------------------
+
+def _locked_block(kind, verdict, parsed):
+    yn = {True: "YES", False: "NO", None: "UNKNOWN"}
+    return (
+        "[Locked by the assessment rubric — do not re-decide]\n"
+        f"Classification: {kind}\n"
+        f"Verdict (the first line of 'The verdict' must be exactly): "
+        f"{verdict}\n"
+        f"Diagnostic answers: information work {yn[parsed['q1']]}; "
+        f"pain survives free information work {yn[parsed['q2']]}; "
+        f"a plainer non-AI tool already does it {yn[parsed['q3']]}."
+    )
+
+
+def run_assessment(pain, api_key, prompts, model=DEFAULT_MODEL, post=None):
+    """Run the pipeline. `prompts` maps "classify", "draft", "cold"
+    to instruction texts (any may be empty).
+
+    Fallbacks, by design: no classify prompt → the legacy single
+    drafting call. An unparseable classification → one retry, then
+    an unlocked draft. A failed cold read → one bounded repair.
+    Whatever comes back still passes through the caller's output
+    gate before display.
+    """
+    draft_prompt = prompts.get("draft") or ""
+    classify_prompt = prompts.get("classify") or ""
+    cold_prompt = prompts.get("cold") or ""
+
+    if not classify_prompt:
+        return assess(pain, api_key, draft_prompt, model, post=post)
+
+    parsed = None
+    for _attempt in range(2):
+        raw = _chat(api_key, classify_prompt, pain, model,
+                    temperature=0.0, post=post)
+        parsed = parse_classification(raw)
+        if parsed is not None:
+            break
+    if parsed is None:
+        return assess(pain, api_key, draft_prompt, model, post=post)
+
+    if parsed["mode"] == "OFFTASK":
+        # The refusal is fixed text, rendered by code. No model
+        # call is spent generating it, so it cannot drift.
+        return REFUSAL_TEXT
+
+    locked = None
+    user_text = pain
+    if parsed["mode"] == "VAGUE":
+        user_text = pain + (
+            "\n\n[Mode: HALT — the input names no concrete work. "
+            "Reply with the one-question shape only.]"
+        )
+    elif (
+        parsed["q1"] is not None
+        and parsed["q2"] is not None
+        and parsed["q3"] is not None
+    ):
+        kind, verdict = rubric(parsed["q1"], parsed["q2"], parsed["q3"])
+        locked = (kind, verdict)
+        user_text = pain + "\n\n" + _locked_block(kind, verdict, parsed)
+
+    draft = _chat(api_key, draft_prompt, user_text, model, post=post)
+
+    if not is_assessment(draft):
+        # A bounded shape (the halt) or an off-contract response:
+        # the caller's gate decides what displays. No audit applies.
+        return draft
+
+    failures = []
+    if locked is not None and verdict_of(draft) != locked[1]:
+        failures.append(
+            f"the verdict's first line is not the locked verdict "
+            f"({locked[1]})"
+        )
+    hits = hype_hits(draft)
+    if hits:
+        failures.append(
+            "banned hype words present: " + ", ".join(hits)
+        )
+    if cold_prompt:
+        cold_user = (
+            "THE VISITOR'S PAIN POINT (the source of truth):\n"
+            f"{pain}\n\n"
+        )
+        if locked is not None:
+            cold_user += (
+                f"LOCKED CLASSIFICATION: {locked[0]}\n"
+                f"LOCKED VERDICT: {locked[1]}\n\n"
+            )
+        cold_user += f"THE DRAFT:\n{draft}"
+        cold_raw = _chat(api_key, cold_prompt, cold_user, model,
+                         temperature=0.0, post=post)
+        passed, cold_failures = parse_cold_read(cold_raw)
+        if not passed:
+            failures.extend(cold_failures)
+
+    if not failures:
+        return draft
+
+    # One bounded repair: the drafter gets the findings and one
+    # chance to fix its own draft. No loop beyond this.
+    repair_user = user_text + (
+        "\n\n[Your previous draft of this assessment was cold-read "
+        "and these problems were found:\n"
+        + "\n".join(f"- {f}" for f in failures)
+        + "\nWrite the corrected assessment in full. Keep the "
+        "locked verdict exactly. Do not mention the cold read or "
+        "this correction.]"
+    )
+    return _chat(api_key, draft_prompt, repair_user, model, post=post)
 
 
 # --- The examples ---------------------------------------------------------------
