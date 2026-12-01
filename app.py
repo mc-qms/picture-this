@@ -2,6 +2,7 @@ import streamlit as st
 
 st.set_page_config(
     page_title="Picture This - How Governed AI Can Actually Help",
+    page_icon="🖼️",
     layout="centered",
 )
 
