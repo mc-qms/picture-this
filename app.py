@@ -1,7 +1,7 @@
 import streamlit as st
 
 st.set_page_config(
-    page_title="Picture This - How Governed AI can actually help",
+    page_title="Picture This - How Governed AI Can Actually Help",
     layout="centered",
 )
 
@@ -50,7 +50,7 @@ def render_assessment(text):
     return mode
 
 
-st.title("Picture This - How Governed AI can actually help")
+st.title("Picture This - How Governed AI Can Actually Help")
 st.caption(
     "Nobody hires a capability they can't picture. Describe a pain "
     "point in your work, and hear how AI could help with it — if it "
