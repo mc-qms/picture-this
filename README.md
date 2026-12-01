@@ -50,9 +50,13 @@ key and the assessment instruction text; the instruction set is
 not part of this repo.
 
 The section contract is enforced in code: responses are parsed
-against the six sections, and a response that misses the contract
-is displayed as returned, with the miss disclosed — never silently
-repaired.
+against the six sections before anything is displayed. A response
+that nearly meets the contract is shown with the miss disclosed —
+never silently repaired. A response that is not an assessment at
+all — a joke, a story, text the model was talked into producing —
+is not displayed: the page only ever shows assessments, whatever
+the model was persuaded to say. The input box also tells visitors
+to describe the work, not the company; nothing typed is saved.
 
 ## Tests
 

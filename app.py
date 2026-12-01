@@ -8,6 +8,7 @@ ss = st.session_state
 ss.setdefault("example_idx", None)
 ss.setdefault("live_text", "")
 ss.setdefault("live_error", "")
+ss.setdefault("assess_count", 0)
 
 
 def get_secret(name):
@@ -18,17 +19,25 @@ def get_secret(name):
 
 
 def render_assessment(text):
-    sections, complete = core.parse_assessment(text)
+    """Render a response through the output gate. Returns the mode:
+    a response that is not an assessment at all is not displayed —
+    the gate is what keeps a fooled model from putting a joke, a
+    story, or its own instructions on this page."""
+    mode = core.display_mode(text)
+    if mode == "suppressed":
+        return mode
+    sections, _complete = core.parse_assessment(text)
     for heading, body in sections:
         with st.container(border=True):
             st.write(f"**{heading}**")
             st.write(body)
-    if not complete:
+    if mode == "disclosed":
         st.caption(
             "This response did not follow the assessment's section "
             "contract in full. It is shown as returned — not repaired "
             "silently."
         )
+    return mode
 
 
 st.title("Picture This")
@@ -73,6 +82,12 @@ if ss["example_idx"] is not None:
 
 st.divider()
 st.subheader("Your pain point")
+st.write(
+    "Describe the work, not the company: no names of people, no "
+    "proprietary specifics — the assessment doesn't need them. "
+    "Nothing you type here is saved; a live assessment sends your "
+    "text to the model once and keeps no copy."
+)
 pain = st.text_area(
     "Describe the pain point",
     placeholder=(
@@ -90,6 +105,13 @@ if st.button("Assess it", key="assess", type="primary"):
     text_in = (pain or "").strip()
     if not text_in:
         ss["live_error"] = "Describe the pain point first — a few sentences is plenty."
+    elif ss["assess_count"] >= core.MAX_ASSESSMENTS_PER_SESSION:
+        ss["live_error"] = (
+            "That's the session's worth of live assessments. The "
+            "worked examples above are still there to read — and "
+            "if your problem is still on your mind after ten "
+            "assessments, it may be design-shaped after all."
+        )
     else:
         api_key = get_secret("OPENROUTER_API_KEY")
         system_prompt = get_secret("ASSESSMENT_SYSTEM_PROMPT")
@@ -106,6 +128,7 @@ if st.button("Assess it", key="assess", type="primary"):
                     ss["live_text"] = core.assess(
                         text_in, api_key, system_prompt, model
                     )
+                ss["assess_count"] += 1
             except Exception:
                 ss["live_error"] = (
                     "The assessment call failed. Nothing was "
@@ -116,7 +139,12 @@ if st.button("Assess it", key="assess", type="primary"):
 if ss["live_error"]:
     st.info(ss["live_error"])
 if ss["live_text"]:
-    render_assessment(ss["live_text"])
+    if render_assessment(ss["live_text"]) == "suppressed":
+        st.info(
+            "That didn't come back as an assessment, so it isn't "
+            "shown. This app only ever displays assessments — try "
+            "describing the work problem itself."
+        )
 
 st.divider()
 st.caption(

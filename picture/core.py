@@ -31,6 +31,8 @@ VERDICTS = ("AI fits.", "AI partly fits.", "AI is not the lever here.")
 
 MAX_PAIN_CHARS = 1500
 
+MAX_ASSESSMENTS_PER_SESSION = 10
+
 DEFAULT_MODEL = "google/gemini-2.5-flash"
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -48,9 +50,11 @@ def parse_assessment(text):
     """
     if not text or not text.strip():
         return [], False
-    if "## One question first" in text:
-        body = text.split("## One question first", 1)[1].strip()
-        return [("One question first", body)], True
+    for alternate in ("One question first", "Not a pain point"):
+        marker = f"## {alternate}"
+        if marker in text:
+            body = text.split(marker, 1)[1].strip()
+            return [(alternate, body)], True
 
     found = []  # (contract index, heading, body)
     current = None
@@ -86,6 +90,29 @@ def parse_assessment(text):
         verdict_body = bodies.get("The verdict", "")
         complete = verdict_body.startswith(VERDICTS[2])
     return sections, complete
+
+
+def display_mode(text):
+    """The output gate: what the page may do with a model response.
+
+    "full" — the response met the contract (or is one of the two
+    bounded alternate shapes); render it.
+    "disclosed" — at least four contract sections, in order, but
+    incomplete; render with the miss disclosed.
+    "suppressed" — anything else. A joke, a story, a leaked
+    instruction, a ramble: whatever fooled the model, it is not an
+    assessment, and the page does not display it. The gate is code,
+    not prose, so it holds even when the instruction doesn't.
+    """
+    sections, complete = parse_assessment(text)
+    if complete:
+        return "full"
+    indices = [
+        SECTIONS.index(h) for h, _b in sections if h in SECTIONS
+    ]
+    if len(indices) >= 4 and indices == sorted(indices):
+        return "disclosed"
+    return "suppressed"
 
 
 # --- The live call --------------------------------------------------------------

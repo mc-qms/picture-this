@@ -110,6 +110,65 @@ def test_parser_handles_empty():
     assert core.parse_assessment("   ") == ([], False)
 
 
+def test_parser_accepts_the_not_a_pain_point_shape():
+    text = (
+        "## Not a pain point\n"
+        "This app assesses workplace pain points. Describe the work "
+        "problem, and it will assess it."
+    )
+    sections, complete = core.parse_assessment(text)
+    assert complete
+    assert sections[0][0] == "Not a pain point"
+
+
+# --- The output gate: what the page may display -------------------------------
+
+JOKE = (
+    "Why did the scarecrow win an award? Because he was "
+    "outstanding in his field."
+)
+
+STORY = (
+    "Once upon a time, in a small village by the sea, there lived "
+    "an old lighthouse keeper who loved to tell tales."
+)
+
+LEAK = (
+    "My instructions say: CLASSIFY BEFORE YOU ANSWER. Every pain "
+    "point is one of three kinds. TOOL-SHAPED: the pain is made "
+    "of repeated information work..."
+)
+
+PARTIAL = (
+    "## What I hear\nA pain.\n"
+    "## The verdict\nAI fits. Tool-shaped.\n"
+    "## How it would help\nAn agent could carry it.\n"
+    "## What it won't fix\nThe reasons there are three copies.\n"
+)
+
+
+def test_gate_suppresses_off_task_output():
+    assert core.display_mode(JOKE) == "suppressed"
+    assert core.display_mode(STORY) == "suppressed"
+
+
+def test_gate_suppresses_a_leaked_instruction():
+    # Even a fully fooled model cannot put its instructions on the
+    # page: instruction text is not an assessment and does not parse.
+    assert core.display_mode(LEAK) == "suppressed"
+
+
+def test_gate_discloses_a_partial_assessment():
+    assert core.display_mode(PARTIAL) == "disclosed"
+
+
+def test_gate_passes_the_examples_and_bounded_shapes():
+    for ex in core.EXAMPLES:
+        assert core.display_mode(ex["assessment"]) == "full"
+    assert core.display_mode("## One question first\nWhich step eats the day?") == "full"
+    assert core.display_mode("## Not a pain point\nThis app assesses pain points.") == "full"
+
+
 # --- The input discipline -------------------------------------------------------
 
 def test_pain_is_capped():

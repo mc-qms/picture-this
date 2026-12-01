@@ -32,6 +32,7 @@ def main():
     text = all_text(at)
     assert "Picture This" in text
     assert "can't picture" in text
+    assert "proprietary" in text, "the visitor-confidentiality line is missing"
 
     # Each example opens and renders its full contract
     for i in range(3):
