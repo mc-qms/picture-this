@@ -353,7 +353,9 @@ def _locked_block(kind, verdict, parsed):
         f"{verdict}\n"
         f"Diagnostic answers: information work {yn[parsed['q1']]}; "
         f"pain survives free information work {yn[parsed['q2']]}; "
-        f"a plainer non-AI tool already does it {yn[parsed['q3']]}."
+        f"a plainer non-AI tool already does it {yn[parsed['q3']]}.\n"
+        f"Help section heading (locked, use exactly): "
+        f"{ALT_HELP if verdict == VERDICTS[2] else 'How it would help'}"
     )
 
 

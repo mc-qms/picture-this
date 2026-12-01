@@ -310,6 +310,17 @@ def test_pipeline_locks_the_verdict_before_drafting():
     assert len(post.calls) == 3
 
 
+def test_pipeline_locks_the_help_heading_for_the_third_verdict():
+    post = FakePost([
+        "MODE: PAIN\nQ1: YES\nQ2: NO\nQ3: YES",
+        draft_with(core.VERDICTS[2]),
+        "VERDICT: PASS",
+    ])
+    core.run_assessment("a pain", "key", PROMPTS, post=post)
+    draft_payload = post.calls[1]["messages"][-1]["content"]
+    assert core.ALT_HELP in draft_payload
+
+
 def test_pipeline_repairs_once_when_the_cold_read_fails():
     post = FakePost([
         "MODE: PAIN\nQ1: YES\nQ2: NO\nQ3: NO",

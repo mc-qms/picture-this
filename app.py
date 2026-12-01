@@ -1,6 +1,9 @@
 import streamlit as st
 
-st.set_page_config(page_title="Picture This", layout="centered")
+st.set_page_config(
+    page_title="Picture This - How Governed AI can actually help",
+    layout="centered",
+)
 
 from picture import core
 
@@ -47,7 +50,7 @@ def render_assessment(text):
     return mode
 
 
-st.title("Picture This")
+st.title("Picture This - How Governed AI can actually help")
 st.caption(
     "Nobody hires a capability they can't picture. Describe a pain "
     "point in your work, and hear how AI could help with it — if it "
@@ -67,6 +70,19 @@ st.write(
     "What you do not get is the design. Turning an assessment into "
     "a working, governed system is a job — this app's builder's job, "
     "in fact. The assessment is the demo; the design is the job."
+)
+st.write(
+    "One lane, stated plainly: everything here is about "
+    "operational efficiencies — internal workflows, drafting, "
+    "resource allocation. The FDA's draft guidance, "
+    "*Considerations for the Use of Artificial Intelligence to "
+    "Support Regulatory Decision-Making for Drug and Biological "
+    "Products*, scopes itself to AI that feeds regulatory "
+    "decisions, and says it does not address operational-efficiency "
+    "use that does not impact patient safety, drug quality, or the "
+    "reliability of results. That is the lane this builder's work "
+    "has always stayed in — workflow assistance, short of the line "
+    "where validation and electronic-records rules take over."
 )
 
 st.divider()
