@@ -33,7 +33,7 @@ MAX_PAIN_CHARS = 1500
 
 MAX_ASSESSMENTS_PER_SESSION = 10
 
-DEFAULT_MODEL = "google/gemini-2.5-flash"
+DEFAULT_MODEL = "openai/gpt-6-luna"
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
